@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>susdle BETA</title>
+  <link rel="icon" type="image/png" href="icon.png">
+  <style>
+    body {
+      margin: 0;
+      font-family: system-ui, sans-serif;
+      background: #0c0c0c;
+      color: #e7e9ee;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    body::before, body::after {
+      content: "";
+      position: fixed; top: 0; bottom: 0;
+      width: 20%;
+      --color: #1e1e1e;
+      background-color: #0c0c0c;
+      background-image: linear-gradient(
+          0deg, transparent 24%, var(--color) 25%, var(--color) 26%,
+          transparent 27%, transparent 74%, var(--color) 75%, var(--color) 76%,
+          transparent 77%, transparent
+        ),
+        linear-gradient(
+          90deg, transparent 24%, var(--color) 25%, var(--color) 26%,
+          transparent 27%, transparent 74%, var(--color) 75%, var(--color) 76%,
+          transparent 77%, transparent
+        );
+      background-size: 55px 55px;
+      z-index: -1;
+    }
+    body::before { left: 0; }
+    body::after { right: 0; }
+
+    .logo { margin-top: 20px; max-width: 320px; }
+    .subtitle { margin-top: 5px; font-size: 14px; color: #888; text-align: center; max-width: 600px; }
+
+    .loader {
+      margin-top: 24px;
+      width: 520px;
+      background: #14171d;
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 12px;
+      padding: 16px;
+      box-shadow: 0 10px 24px rgba(0,0,0,0.35);
+    }
+    .loader-title { font-weight: 700; margin-bottom: 8px; color: #c51111; }
+    .loader-row { display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 14px; color: #9aa3b2; }
+    .progress { height: 12px; background: #2a2f38; border-radius: 6px; overflow: hidden; }
+    .progress-fill { height: 100%; width: 0%; background: #c51111; transition: width 160ms ease; }
+    .play-btn {
+      margin-top: 12px;
+      background: #c51111; color: #000; border: none; border-radius: 10px;
+      padding: 10px 16px; font-weight: 700; cursor: pointer;
+      display: none;
+    }
+
+    .arena { display: none; flex-direction: column; gap: 8px; margin-top: 20px; width: 520px; }
+    .chat-message {
+      background: #1a1d23;
+      border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 6px;
+      padding: 6px 10px;
+      cursor: pointer;
+      transition: background 0.2s ease, border-color 0.2s ease;
+      font-size: 14px;
+      display: flex;
+      gap: 6px;
+    }
+    .chat-message:hover { background: #222; border-color: #c51111; }
+    .chat-user { font-weight: bold; }
+    .chat-text { flex: 1; }
+    .chat-message.correct { border-color: #4caf50; background: rgba(76,175,80,0.2); }
+    .chat-message.wrong { border-color: #f44336; background: rgba(244,67,54,0.2); }
+
+    .score { margin-top: 30px; font-size: 72px; font-weight: bold; color: #c51111; transition: all 0.2s ease; }
+    .worldscore { margin-top: 5px; font-size: 20px; color: #777; text-align:center; }
+    .worldinfo { font-size:14px; color:#aaa; margin-top:4px; }
+
+    @keyframes shake {
+      0%,100% { transform: translateX(0); }
+      20% { transform: translateX(-10px); }
+      40% { transform: translateX(10px); }
+      60% { transform: translateX(-10px); }
+      80% { transform: translateX(10px); }
+    }
+    @keyframes glow {
+      0%,100% { color:#c51111; }
+      50% { color:#fff; }
+    }
+    .score.shake { animation: shake 0.6s infinite, glow 0.6s infinite; }
+
+    .footer {
+      margin-top: auto;
+      padding: 10px;
+      text-align: center;
+      font-size: 14px;
+      color: #777;
+    }
+    .footer a { color: #777; text-decoration: none; }
+    .footer a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <img src="logo.png" alt="Логотип" class="logo">
+  <div class="subtitle">4 наших чатеров, 1 - чужой. найди импостера.</div>
+
+  <div class="loader" id="loader">
+    <div class="loader-title">Предзагрузка</div>
+    <div class="loader-row">
+      <div id="loader-status">В процессе...</div>
+      <div id="loader-percent">0%</div>
+    </div>
+    <div class="progress"><div class="progress-fill" id="loader-bar"></div></div>
+    <button class="play-btn" id="playBtn">Играть</button>
+  </div>
+
+  <div class="arena" id="arena"></div>
+
+  <div class="score" id="scoreBox"><span id="score">0</span></div>
+  <div class="worldscore">
+      👑 <span id="worldscore">0</span>
+      <div id="worldinfo" class="worldinfo"></div>
+  </div>
+
+  <script>
+  const CHAT_URLS = Array.from({length:10}, (_,i)=>`https://raw.githubusercontent.com/YawooWa/emodle_raw/refs/heads/main/chat${i+1}.csv`);
+  const IMPOSTERS = ["5opka","bratiskinoff","deepins02","dimamakeuper","drakeoffcs","hellyeahplay","mazellow","pwgood","stintik","t2x2"];
+  const IMPOSTER_URLS = IMPOSTERS.map(n=>`https://raw.githubusercontent.com/YawooWa/susdle/refs/heads/main/${n}.csv`);
+
+  const BIN_ID = "69071e2e43b1c97be9936452";
+  const API_KEY = "$2a$10$FfZlWl3QxlNoSNbcGPwiWeEO/mVGThm2YybfeGE4TJ/01aBfmLUd2";
+
+  let oleshaMessages = [];
+  let imposterMessages = [];
+  let emoteMap = {};
+  let score = 0, locked = false;
+  let worldHighscore = 0, lastUpdated = null, recordStreak = 0;
+
+  const loaderStatus = document.getElementById('loader-status');
+  const loaderPercent = document.getElementById('loader-percent');
+  const loaderBar = document.getElementById('loader-bar');
+  const playBtn = document.getElementById('playBtn');
+  const arena = document.getElementById('arena');
+  const scoreEl = document.getElementById('score');
+  const scoreBox = document.getElementById('scoreBox');
+  const worldscoreEl = document.getElementById('worldscore');
+  const worldinfoEl = document.getElementById('worldinfo');
+
+    const TWITCH_COLORS = [
+    "#fe0000","#0000fe","#008001","#b22223","#ff7f50",
+    "#9acd32","#2e8a57","#daa521","#d3691f","#5e9ea0",
+    "#1f90ff","#ff69b3","#8a2be1","#00ff7f"
+  ];
+  function hashCode(str){ let h=0; for(let i=0;i<str.length;i++){ h=(h<<5)-h+str.charCodeAt(i); h|=0; } return h; }
+  function colorForUser(user){ const idx=Math.abs(hashCode(user))%TWITCH_COLORS.length; return TWITCH_COLORS[idx]; }
+
+  function updateProgress(pct, status) {
+    loaderBar.style.width = pct+'%';
+    loaderPercent.textContent = pct.toFixed(0)+'%';
+    if(status) loaderStatus.textContent = status;
+  }
+
+  function parseChat(text) {
+    const lines = text.split(/\r?\n/).slice(1);
+    const msgs = [];
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      const parts = line.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/);
+      let user = parts[1] || "Anon";
+      let msg = parts[parts.length - 1] || "";
+      msg = msg.replace(/^"|"$/g, "");
+      msg = msg.replace(/@\w+/g, ""); // убираем упоминания
+      if (msg.split(/\s+/).length < 2) continue; // минимум 2 слова
+      if (/watched \d+ consecutive streams/i.test(msg) || /sparked a watch streak/i.test(msg)) continue; // фильтр системных
+      if (msg) msgs.push({user, text: msg});
+    }
+    return msgs;
+  }
+
+  async function loadEmotes() {
+    const res = await fetch("https://raw.githubusercontent.com/YawooWa/emodle/main/emotes.txt");
+    const text = await res.text();
+    const regex = /"id":"([^"]+)","name":"([^"]+)"/g;
+    let m;
+    while ((m = regex.exec(text)) !== null) {
+      emoteMap[m[2]] = m[1];
+    }
+  }
+
+  function replaceEmotes(msg) {
+    return msg.split(/\s+/).map(word=>{
+      if (emoteMap[word]) {
+        return `<img src="https://cdn.7tv.app/emote/${emoteMap[word]}/2x.avif" alt="${word}" style="height:24px;vertical-align:middle;">`;
+      }
+      return word;
+    }).join(" ");
+  }
+
+  async function fetchWorldHighscore() {
+    try {
+      const res = await fetch(`https://api.jsonbin.io/v3/b/${BIN_ID}/latest`, {
+        headers: { "X-Master-Key": API_KEY }
+      });
+      const data = await res.json();
+      worldHighscore = data.record?.NihuyaSebeBallov || 0;
+      lastUpdated = data.record?.lastUpdated ? new Date(data.record.lastUpdated) : null;
+      worldscoreEl.textContent = Number(worldHighscore).toFixed(0);
+      updateWorldInfo();
+    } catch(e){ console.error(e); }
+  }
+
+  async function updateWorldHighscore(newScore) {
+    const now = new Date().toISOString();
+    try {
+      const res = await fetch(`https://api.jsonbin.io/v3/b/${BIN_ID}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Master-Key": API_KEY
+        },
+        body: JSON.stringify({ NihuyaSebeBallov: newScore, lastUpdated: now })
+      });
+      const data = await res.json();
+      worldHighscore = data.record?.NihuyaSebeBallov ?? newScore;
+      lastUpdated = data.record?.lastUpdated ? new Date(data.record.lastUpdated) : new Date(now);
+      worldscoreEl.textContent = Number(worldHighscore).toFixed(0);
+      updateWorldInfo();
+      recordStreak++;
+      if (recordStreak >= 2) scoreBox.classList.add('shake');
+    } catch(e){ console.error(e); }
+  }
+
+  function updateWorldInfo() {
+    if (!lastUpdated) { worldinfoEl.textContent = ""; return; }
+    const diffMs = Date.now() - lastUpdated.getTime();
+    const diffMin = Math.floor(diffMs/60000);
+    const hours = Math.floor(diffMin/60);
+    const minutes = diffMin % 60;
+    let text = "Последний рекорд был ";
+    if (hours>0) text += hours+" ч ";
+    text += minutes+" мин назад";
+    worldinfoEl.textContent = text;
+  }
+  setInterval(updateWorldInfo, 60000);
+
+  function randInt(max){ return Math.floor(Math.random()*max); }
+
+  function getRoundMessages() {
+    const msgs = [];
+    for (let i=0;i<4;i++) {
+      const m = oleshaMessages[randInt(oleshaMessages.length)];
+      msgs.push({text:m.text, user:m.user, imposter:false});
+    }
+    const imp = imposterMessages[randInt(imposterMessages.length)];
+    msgs.splice(randInt(5),0,{text:imp.text, user:imp.user, imposter:true});
+    return msgs;
+  }
+
+  function renderRound() {
+    arena.innerHTML = "";
+    const msgs = getRoundMessages();
+    msgs.forEach((m,idx)=>{
+      const div = document.createElement("div");
+      div.className="chat-message";
+      div.dataset.imposter = m.imposter;
+      const color = colorForUser(m.user);
+      div.innerHTML = `<span class="chat-user" style="color:${color}; font-weight:bold;">${m.user}:</span> <span class="chat-text">${replaceEmotes(m.text)}</span>`;
+      div.addEventListener("click",()=>handleChoice(div, msgs));
+      arena.appendChild(div);
+    });
+  }
+
+  function animateScore(from,to){
+    const duration=800;
+    const start=performance.now();
+    function frame(now){
+      const progress=Math.min((now-start)/duration,1);
+      const current=from+(to-from)*progress;
+      scoreEl.textContent=current.toFixed(0);
+      if(progress<1) requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function handleChoice(selected, msgs){
+    if(locked) return;
+    locked=true;
+    let delay=0;
+    msgs.forEach((m,idx)=>{
+      const el=arena.children[idx];
+      setTimeout(()=>{
+        if(m.imposter){ el.classList.add("wrong"); }
+        else { el.classList.add("correct"); }
+        if(el===selected){
+          if(m.imposter){
+            const old=score; score++;
+            animateScore(old,score);
+            if(score>worldHighscore) updateWorldHighscore(score);
+          } else {
+            const old=score; score=0;
+            animateScore(old,score);
+            recordStreak=0; scoreBox.classList.remove('shake');
+          }
+        }
+      }, delay);
+      delay+=1000;
+    });
+    setTimeout(()=>{ locked=false; renderRound(); }, delay+1000);
+  }
+
+  async function loadAll() {
+    updateProgress(0,"Загружаем чаты...");
+    let loaded=0, total=CHAT_URLS.length+IMPOSTER_URLS.length+1;
+    await loadEmotes(); loaded++;
+    updateProgress(loaded/total*100,"Эмоуты загружены");
+    for(const url of CHAT_URLS){
+      const res=await fetch(url); const text=await res.text();
+      oleshaMessages.push(...parseChat(text));
+      loaded++; updateProgress(loaded/total*100,`Загружено ${loaded}/${total} чатов`);
+    }
+    for(const url of IMPOSTER_URLS){
+      const res=await fetch(url); const text=await res.text();
+      imposterMessages.push(...parseChat(text));
+      loaded++; updateProgress(loaded/total*100,`Загружено ${loaded}/${total}`);
+    }
+    updateProgress(100,`${oleshaMessages.length + imposterMessages.length} чатеров участвуют, из них ${imposterMessages.length} - импостеры.`);
+    playBtn.style.display="inline-block";
+  }
+
+  (async()=>{
+    await fetchWorldHighscore();
+    await loadAll();
+  })();
+
+  playBtn.addEventListener("click",()=>{
+    loader.style.display="none";
+    arena.style.display="flex";
+    renderRound();
+  });
+  </script>
+
+  <!-- Кликабельный логотип в правом верхнем углу -->
+<a href="https://t.me/YawooWa" target="_blank" class="author-logo">
+  <img src="yawoo.png" alt="yawoo" />
+</a>
+
+<style>
+.author-logo {
+  position: fixed;
+  top: 50px;
+  right: 50px;
+  z-index: 1000;
+}
+.author-logo img {
+  width: 170px;
+  height: 150px;
+  border-radius: 8px;
+  transition: transform 0.2s ease;
+}
+.author-logo img:hover {
+  transform: scale(1.1);
+}
+</style>
+
+</body>
+</html>
